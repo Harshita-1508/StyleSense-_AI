@@ -1,0 +1,42 @@
+﻿# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Node dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Build files
+client/dist/
+dist/
+build/
+
+# Python environments and cache
+.venv/
+.venv-ml/
+venv/
+__pycache__/
+*.pyc/
+
+# Datasets and personal uploads
+dataset/
+uploads/
+server/uploads/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local backup
+backup-gender-fix-20261026-113743/
+
+# Environment files - never upload secrets
+**/.env
+**/.env.*
+!**/.env.example

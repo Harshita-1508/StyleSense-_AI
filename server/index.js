@@ -1,0 +1,106 @@
+
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+const path = require('path');
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+
+const authRoutes = require('./routes/auth');
+const wardrobeRoutes = require('./routes/wardrobe');
+const recommendRoutes = require('./routes/recommend');
+
+const app = express();
+
+app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+app.use(express.json());
+
+// Existing uploaded clothing images
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Kaggle Fashion Product Images dataset
+app.use(
+  '/catalog-images',
+  express.static(
+    path.join(
+      __dirname,
+      '..',
+      'dataset',
+      'download',
+      'archive',
+      'fashion-dataset',
+      'fashion-dataset',
+      'images'
+    )
+  )
+);
+
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+app.use('/api/auth', authRoutes);
+app.use('/api/wardrobe', wardrobeRoutes);
+app.use('/api/recommend', recommendRoutes);
+
+// Central error handler
+app.use((err, req, res, next) => {
+  console.error(err);
+
+  const mongoConnectionFailure =
+    mongoose.connection.readyState !== 1 ||
+    ['MongoServerSelectionError', 'MongoNetworkError'].includes(err.name);
+
+  if (mongoConnectionFailure) {
+    console.error('[MongoDB] Request failed because the database is not connected.');
+    return res.status(503).json({
+      message: 'MongoDB is unavailable. Start the MongoDB service or configure MONGO_URI to a reachable database, then try again.',
+    });
+  }
+
+  res.status(err.status || 500).json({
+    message: err.message || 'Server error',
+  });
+});
+
+const PORT = process.env.PORT || 5000;
+const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/stylesense';
+const mongoSelectionTimeoutMs = Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS) || 10000;
+let mongoHasConnected = false;
+
+function describeMongoTarget(uri) {
+  try {
+    const parsed = new URL(uri);
+    return `${parsed.protocol}//${parsed.hostname}${parsed.port ? `:${parsed.port}` : ''}${parsed.pathname}`;
+  } catch {
+    return 'the configured MONGO_URI';
+  }
+}
+
+mongoose.connection.on('error', (err) => {
+  console.error('[MongoDB] Connection error:', err.message);
+});
+
+mongoose.connection.on('connected', () => {
+  mongoHasConnected = true;
+});
+
+mongoose.connection.on('disconnected', () => {
+  if (mongoHasConnected) {
+    console.error('[MongoDB] Connection lost. Database-backed authentication and wardrobe features are unavailable until MongoDB reconnects.');
+  }
+});
+
+console.log(`[MongoDB] Connecting to ${describeMongoTarget(mongoUri)}`);
+
+mongoose
+  .connect(mongoUri, { serverSelectionTimeoutMS: mongoSelectionTimeoutMs })
+  .then(() => {
+    console.log('MongoDB connected');
+    app.listen(PORT, () =>
+      console.log(`Server running on http://localhost:${PORT}`)
+    );
+  })
+  .catch((err) => {
+    console.error('[MongoDB] Startup failed: the configured database is unavailable.');
+    console.error('[MongoDB] Confirm that the MongoDB service is running, or set MONGO_URI to a reachable MongoDB server.');
+    console.error('[MongoDB] Connection details:', err.message);
+    process.exit(1);
+  });

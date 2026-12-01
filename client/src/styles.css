@@ -1,0 +1,125 @@
+:root {
+  --bg: #faf6f1;
+  --card: #ffffff;
+  --ink: #2a2321;
+  --muted: #7a6f69;
+  --accent: #b5483a;
+  --accent-ink: #ffffff;
+  --line: #eadfd5;
+  --chip: #f3e8dd;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; margin: 0 0 8px; }
+h1 { font-size: 1.8rem; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.05rem; }
+
+.container { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 20px; }
+
+.nav { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.nav-inner { max-width: 960px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.brand { font-family: 'Fraunces', serif; font-weight: 700; font-size: 1.25rem; }
+.brand em { color: var(--accent); font-style: normal; }
+.nav nav { display: flex; gap: 16px; align-items: center; }
+.nav a { color: var(--muted); text-decoration: none; font-weight: 500; }
+.nav a.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+.narrow { max-width: 420px; margin: 40px auto; width: 100%; }
+
+form label { display: block; margin: 12px 0; font-weight: 500; font-size: 0.9rem; }
+input, select {
+  display: block; width: 100%; margin-top: 4px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; color: var(--ink);
+}
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+button { font: inherit; cursor: pointer; }
+.primary, .btn {
+  display: inline-block; background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: 8px; padding: 10px 18px; font-weight: 700; margin-top: 8px;
+}
+.primary:disabled { opacity: 0.6; cursor: default; }
+.link { background: none; border: 0; color: var(--accent); padding: 4px 0; font-weight: 500; }
+.danger { color: #a02020; }
+
+.muted { color: var(--muted); }
+.small { font-size: 0.8rem; margin: 8px 0 2px; }
+.center { text-align: center; }
+.error { color: #a02020; font-weight: 500; }
+.notice { background: #fff4dd; border: 1px solid #f1dca8; border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+
+.drop {
+  border: 2px dashed var(--line); border-radius: 12px; min-height: 240px; margin: 12px 0 0;
+  display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; overflow: hidden;
+}
+.drop img { width: 100%; height: 100%; max-height: 320px; object-fit: contain; }
+
+.result-head { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.result-head img { width: 140px; height: 140px; object-fit: cover; border-radius: 12px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.chip { background: var(--chip); border-radius: 99px; padding: 2px 12px; font-size: 0.85rem; }
+
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 16px 0; }
+.slot { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.slot ul { margin: 0; padding-left: 18px; }
+
+.thumbs {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.thumbs figure {
+  margin: 0;
+  width: 100%;
+  max-width: 160px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.thumbs img {
+  display: block;
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: #faf6f1;
+  border-radius: 8px;
+}
+
+.thumbs figcaption {
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+.catalog-products figure {
+  flex: 1 1 140px;
+  max-width: 180px;
+}
+
+.catalog-products img {
+  height: 180px;
+  object-fit: contain;
+}
+
+.thumbs figcaption { font-size: 0.7rem; color: var(--muted); }
+
+.wardrobe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+.item img { width: 100%; height: 160px; object-fit: cover; border-radius: 8px; }
+.item select, .item input { margin: 6px 0 0; padding: 6px 8px; font-size: 0.85rem; }
