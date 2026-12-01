@@ -36,9 +36,22 @@ function classifyClothing(imagePath) {
       });
     }
 
+    // Resolve relative upload paths against the repository root, which is also
+    // the child process working directory. Multer normally supplies an absolute
+    // path; path.resolve preserves it while normalizing Windows/Linux syntax.
+    const resolvedImagePath = path.isAbsolute(imagePath)
+      ? path.normalize(imagePath)
+      : path.resolve(PROJECT_ROOT, imagePath);
+
+    if (!fs.existsSync(resolvedImagePath)) {
+      const message = `Uploaded image does not exist at ${resolvedImagePath}`;
+      console.error('[Clothing Classifier]', message);
+      return resolve({ success: false, message });
+    }
+
     execFile(
       PYTHON_PATH,
-      [PREDICT_SCRIPT, imagePath],
+      [PREDICT_SCRIPT, resolvedImagePath],
       {
         cwd: PROJECT_ROOT,
         timeout: 60000,

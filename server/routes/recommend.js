@@ -160,12 +160,25 @@ router.use(auth);
 // --------------------------------------------------
 
 router.post('/', upload.single('image'), async (req, res, next) => {
+  let uploadedImagePath;
+
   try {
     if (!req.file) {
       return res.status(400).json({
         success: false,
         message: 'Please upload a clothing image.',
       });
+    }
+
+    // Build the absolute path from the exact Multer destination and filename.
+    // This is the path on disk that the Python classifier must read.
+    uploadedImagePath = req.file.destination && req.file.filename
+      ? path.resolve(req.file.destination, req.file.filename)
+      : path.resolve(req.file.path);
+
+    if (!fs.existsSync(uploadedImagePath) && req.file.path) {
+      const multerPath = path.resolve(req.file.path);
+      if (fs.existsSync(multerPath)) uploadedImagePath = multerPath;
     }
 
     const occasion = String(
@@ -185,7 +198,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
     // ----------------------------------------------
 
     if (!VALID_GENDERS.includes(gender)) {
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath, () => {});
 
       return res.status(400).json({
         success: false,
@@ -204,7 +217,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
     const normalizedType = CLOTHING_TYPES[clothingType];
 
     if (!normalizedType) {
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath, () => {});
 
       return res.status(400).json({
         success: false,
@@ -216,14 +229,14 @@ router.post('/', upload.single('image'), async (req, res, next) => {
     // RUN CLOTHING CLASSIFIER
     // ----------------------------------------------
 
-    const classification = await classifyClothing(req.file.path);
+    const classification = await classifyClothing(uploadedImagePath);
 
     console.log('\n========== IMAGE VALIDATION ==========');
     console.log('Selected type:', normalizedType);
     console.log('CNN result:', classification);
 
     if (!classification || classification.success !== true) {
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath, () => {});
 
       return res.status(422).json({
         success: false,
@@ -251,7 +264,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
     console.log('Normalized predicted type:', predictedType);
 
     if (!predictedType) {
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath, () => {});
 
       return res.status(422).json({
         success: false,
@@ -269,7 +282,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
     if (predictedType !== normalizedType) {
       console.log('RESULT: CLOTHING TYPE MISMATCH');
 
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath, () => {});
 
       return res.status(422).json({
         success: false,
@@ -292,7 +305,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
 
     console.log('\n========== GENDER VALIDATION ==========');
 
-    const genderPrediction = await classifyGender(req.file.path);
+    const genderPrediction = await classifyGender(uploadedImagePath);
 
     const genderAdvisory = buildGenderAdvisory(gender, genderPrediction);
     const detectedGender = genderAdvisory.detectedGender;
@@ -330,7 +343,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
       weather,
       wardrobe,
     ] = await Promise.all([
-      analyzeClothing(req.file.path, req.file.mimetype),
+      analyzeClothing(uploadedImagePath, req.file.mimetype),
       getWeather(city),
       WardrobeItem.find({
         user: req.userId,
@@ -397,7 +410,7 @@ router.post('/', upload.single('image'), async (req, res, next) => {
 
   } catch (err) {
     if (req.file?.path) {
-      fs.unlink(req.file.path, () => {});
+      fs.unlink(uploadedImagePath || req.file.path, () => {});
     }
 
     next(err);

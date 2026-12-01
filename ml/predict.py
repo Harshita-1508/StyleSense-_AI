@@ -146,7 +146,7 @@ def get_model():
 def preprocess_image(image_path):
 
     if not os.path.exists(image_path):
-        raise FileNotFoundError("Uploaded image not found.")
+        raise FileNotFoundError(f"Uploaded image not found at {os.path.realpath(image_path)}")
 
     image = tf.keras.utils.load_img(
         image_path,
@@ -231,7 +231,9 @@ if __name__ == "__main__":
         if len(sys.argv) < 2:
             raise ValueError("Image path argument is required.")
 
-        image_path = sys.argv[1]
+        # Node passes a native absolute path. Resolve relative paths against the
+        # child process working directory on both Windows and Linux.
+        image_path = os.path.abspath(sys.argv[1])
 
         result = predict_clothing(image_path)
 
