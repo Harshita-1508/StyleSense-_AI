@@ -1,17 +1,18 @@
 
 const path = require('path');
+const fs = require('fs');
 const { execFile } = require('child_process');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
+// Automatically select Python executable according to OS.
+const VENV_PYTHON = process.platform === 'win32'
+  ? path.join(PROJECT_ROOT, '.venv-ml', 'Scripts', 'python.exe')
+  : path.join(PROJECT_ROOT, '.venv-ml', 'bin', 'python');
+
 const PYTHON_PATH =
   process.env.PYTHON_PATH ||
-  path.join(
-    PROJECT_ROOT,
-    '.venv-ml',
-    'Scripts',
-    'python.exe'
-  );
+  (fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python3');
 
 const SCRIPT_PATH = path.join(
   PROJECT_ROOT,
@@ -27,6 +28,10 @@ function classifyGender(imagePath) {
       return reject(new Error('Image path is required.'));
     }
 
+    if (!fs.existsSync(SCRIPT_PATH)) {
+      return reject(new Error(`Python script not found: ${SCRIPT_PATH}`));
+    }
+
     execFile(
       PYTHON_PATH,
       [SCRIPT_PATH, imagePath],
@@ -37,58 +42,35 @@ function classifyGender(imagePath) {
         encoding: 'utf8',
       },
       (error, stdout, stderr) => {
-
-        // TensorFlow informational logs and warnings
-        // can appear on stderr even when prediction succeeds.
         if (stderr && stderr.trim()) {
-          console.log('[Gender Classifier] TensorFlow logs:', stderr);
+          console.log('[Gender Classifier] Python logs:', stderr);
         }
 
         if (error) {
-          console.error(
-            '[Gender Classifier] Python execution failed:',
-            error.message
-          );
-
-          console.error(
-            '[Gender Classifier] stdout:',
-            stdout
-          );
-
-          console.error(
-            '[Gender Classifier] stderr:',
-            stderr
-          );
+          console.error('[Gender Classifier] Python execution failed:', error.message);
+          console.error('[Gender Classifier] stdout:', stdout);
+          console.error('[Gender Classifier] stderr:', stderr);
 
           return reject(
-            new Error(
-              `Gender classification failed: ${error.message}`
-            )
+            new Error(`Gender classification failed: ${error.message}`)
           );
         }
 
         try {
-          const lines = stdout
-            .trim()
-            .split(/\r?\n/)
-            .filter(Boolean);
+          const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
 
           if (lines.length === 0) {
             throw new Error('Python returned empty output.');
           }
 
-          const result = JSON.parse(
-            lines[lines.length - 1]
-          );
+          const result = JSON.parse(lines[lines.length - 1]);
 
           if (result.error) {
             throw new Error(result.error);
           }
 
           if (!VALID_GENDERS.includes(result.gender)) {
-            throw new Error(
-              `Invalid predicted gender: ${result.gender}`
-            );
+            throw new Error(`Invalid predicted gender: ${result.gender}`);
           }
 
           if (
@@ -107,20 +89,11 @@ function classifyGender(imagePath) {
             result.confidence
           );
 
-          return resolve(result);
-
+          resolve(result);
         } catch (parseError) {
-          console.error(
-            '[Gender Classifier] Prediction parsing failed:',
-            parseError.message
-          );
-
-          console.error(
-            '[Gender Classifier] Python output:',
-            stdout
-          );
-
-          return reject(parseError);
+          console.error('[Gender Classifier] Parsing failed:', parseError.message);
+          console.error('[Gender Classifier] Python output:', stdout);
+          reject(parseError);
         }
       }
     );
