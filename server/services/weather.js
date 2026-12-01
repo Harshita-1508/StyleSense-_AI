@@ -9,26 +9,108 @@ function temperatureBand(tempC) {
 }
 
 const REQUEST_TIMEOUT_MS = 8000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 1000;
 const TRANSIENT_RETRIES = 1;
+const DEFAULT_429_BACKOFF_MS = 60 * 1000;
 const RETRYABLE_CODES = new Set([
   'ECONNABORTED', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN',
 ]);
 const OPEN_METEO_GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const weatherCache = new Map();
+const geocodingCache = new Map();
+const weatherInFlight = new Map();
+const geocodingInFlight = new Map();
+const rateLimitUntil = new Map();
 
 function normalizeCity(value) {
   return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
 }
 
 function isRetryable(error) {
-  return RETRYABLE_CODES.has(error.code) || error.response?.status >= 500;
+  return error.response?.status !== 429 &&
+    (RETRYABLE_CODES.has(error.code) || error.response?.status >= 500);
+}
+
+function rateLimitScope(url) {
+  if (url.includes('open-meteo.com')) return 'open-meteo';
+  if (url.includes('openweathermap.org')) return 'openweathermap';
+  return new URL(url).origin;
+}
+
+function getRetryAfterHeader(error) {
+  const headers = error.response?.headers;
+  if (typeof headers?.get === 'function') return headers.get('retry-after');
+  return headers?.['retry-after'] ?? headers?.['Retry-After'];
+}
+
+function retryAfterMilliseconds(error, now = Date.now()) {
+  const value = getRetryAfterHeader(error);
+  if (value == null || String(value).trim() === '') return DEFAULT_429_BACKOFF_MS;
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+
+  const retryAt = Date.parse(value);
+  return Number.isFinite(retryAt)
+    ? Math.max(0, retryAt - now)
+    : DEFAULT_429_BACKOFF_MS;
+}
+
+function createRateLimitedError(waitMs) {
+  const error = new Error(`Weather provider rate limited; retry after ${Math.ceil(waitMs / 1000)} seconds.`);
+  error.code = 'WEATHER_RATE_LIMITED';
+  error.retryAfterMs = waitMs;
+  return error;
+}
+
+function readCache(cache, key, now = Date.now()) {
+  const entry = cache.get(key);
+  if (!entry) return { hit: false };
+  if (entry.expiresAt <= now) {
+    cache.delete(key);
+    return { hit: false };
+  }
+  return { hit: true, value: entry.value };
+}
+
+function writeCache(cache, key, value, now = Date.now()) {
+  for (const [cachedKey, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(cachedKey);
+  }
+  while (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    cache.delete(cache.keys().next().value);
+  }
+  cache.set(key, { value, expiresAt: now + CACHE_TTL_MS });
+}
+
+function clearCaches() {
+  weatherCache.clear();
+  geocodingCache.clear();
+  weatherInFlight.clear();
+  geocodingInFlight.clear();
+  rateLimitUntil.clear();
 }
 
 async function getWithTransientRetry(url, options, stage) {
+  const scope = rateLimitScope(url);
   for (let attempt = 0; ; attempt++) {
+    const blockedUntil = rateLimitUntil.get(scope);
+    if (blockedUntil > Date.now()) {
+      throw createRateLimitedError(blockedUntil - Date.now());
+    }
+    if (blockedUntil) rateLimitUntil.delete(scope);
+
     try {
       return await axios.get(url, options);
     } catch (error) {
+      if (error.response?.status === 429) {
+        const waitMs = retryAfterMilliseconds(error);
+        rateLimitUntil.set(scope, Date.now() + waitMs);
+        console.warn(`[Weather] ${stage} received HTTP 429; provider requests paused for ${Math.ceil(waitMs / 1000)} seconds.`);
+        throw createRateLimitedError(waitMs);
+      }
       if (attempt >= TRANSIENT_RETRIES || !isRetryable(error)) throw error;
       console.warn(`[Weather] ${stage} request had a transient error (${error.code || error.response?.status || 'network'}); retrying once.`);
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -102,11 +184,7 @@ async function getOpenWeather(city, apiKey) {
 }
 
 async function getOpenMeteo(city) {
-  const { data: geocoding } = await getWithTransientRetry(OPEN_METEO_GEOCODING_URL, {
-    params: { name: city, count: 1, language: 'en', format: 'json' },
-    timeout: REQUEST_TIMEOUT_MS,
-  }, 'Open-Meteo geocoding');
-  const location = geocoding.results?.[0];
+  const location = await getCoordinates(city);
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
     console.warn(`[Weather] City not found by Open-Meteo: ${city}`);
     return null;
@@ -149,14 +227,32 @@ async function getOpenMeteo(city) {
   });
 }
 
-/** Fetch current real weather. Open-Meteo is the keyless fallback. */
-async function getWeather(city) {
-  const requestedCity = normalizeCity(city);
-  if (!requestedCity) {
-    console.warn('[Weather] No city supplied; weather-based scoring is unavailable.');
-    return null;
-  }
+function getCoordinates(city) {
+  const key = normalizeCity(city).toLowerCase();
+  const cached = readCache(geocodingCache, key);
+  if (cached.hit) return Promise.resolve(cached.value);
 
+  const pending = geocodingInFlight.get(key);
+  if (pending) return pending;
+
+  const request = getWithTransientRetry(OPEN_METEO_GEOCODING_URL, {
+    params: { name: normalizeCity(city), count: 1, language: 'en', format: 'json' },
+    timeout: REQUEST_TIMEOUT_MS,
+  }, 'Open-Meteo geocoding')
+    .then(({ data }) => {
+      const location = data.results?.[0] || null;
+      writeCache(geocodingCache, key, location);
+      return location;
+    })
+    .finally(() => {
+      geocodingInFlight.delete(key);
+    });
+
+  geocodingInFlight.set(key, request);
+  return request;
+}
+
+async function fetchWeather(requestedCity) {
   const apiKey = String(process.env.OPENWEATHER_API_KEY || '').trim();
   if (apiKey) {
     try {
@@ -187,7 +283,44 @@ async function getWeather(city) {
   }
 }
 
+/** Fetch current weather, coalescing same-city work and caching successes for 15 minutes. */
+function getWeather(city) {
+  const requestedCity = normalizeCity(city);
+  if (!requestedCity) {
+    console.warn('[Weather] No city supplied; weather-based scoring is unavailable.');
+    return Promise.resolve(null);
+  }
+
+  const key = requestedCity.toLowerCase();
+  const cached = readCache(weatherCache, key);
+  if (cached.hit) return Promise.resolve(cached.value);
+
+  const pending = weatherInFlight.get(key);
+  if (pending) return pending;
+
+  const request = fetchWeather(requestedCity)
+    .then((weather) => {
+      if (weather) writeCache(weatherCache, key, weather);
+      return weather;
+    })
+    .finally(() => {
+      weatherInFlight.delete(key);
+    });
+
+  weatherInFlight.set(key, request);
+  return request;
+}
+
 module.exports = {
   getWeather,
-  _testing: { temperatureBand, conditionFromCode, makeWeather, getOpenMeteo, normalizeCity },
+  _testing: {
+    temperatureBand,
+    conditionFromCode,
+    makeWeather,
+    getOpenMeteo,
+    getCoordinates,
+    normalizeCity,
+    clearCaches,
+    CACHE_TTL_MS,
+  },
 };

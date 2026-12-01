@@ -2,7 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
 
-const { getWeather } = require('./weather');
+const { getWeather, _testing } = require('./weather');
+
+test.beforeEach(() => _testing.clearCaches());
 
 test('keyless Open-Meteo lookup returns real current fields for the requested city', async t => {
   const originalGet = axios.get;
@@ -184,4 +186,178 @@ test('transient Open-Meteo connection errors retry once', async t => {
   assert.equal(geocodingAttempts, 2);
   assert.equal(weather.tempC, 20);
   assert.equal(weather.provider, 'open-meteo');
+});
+
+test('weather cache reuses successful results for normalized city names', async t => {
+  const originalGet = axios.get;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  let calls = 0;
+  axios.get = async (url) => {
+    calls++;
+    return url.includes('geocoding-api.open-meteo.com')
+      ? {data:{results:[{name:'Patiala',latitude:30.3,longitude:76.4}]}}
+      : {data:{current:{temperature_2m:18,weather_code:2}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  const first = await getWeather('Patiala');
+  const second = await getWeather('  patiala  ');
+  assert.deepEqual(second, first);
+  assert.equal(calls, 2);
+});
+
+test('weather cache expires after 15 minutes', async t => {
+  const originalGet = axios.get;
+  const originalNow = Date.now;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  let calls = 0;
+  axios.get = async (url) => {
+    calls++;
+    return url.includes('geocoding-api.open-meteo.com')
+      ? {data:{results:[{name:'Delhi',latitude:28.6,longitude:77.2}]}}
+      : {data:{current:{temperature_2m:22,weather_code:0}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  await getWeather('Delhi');
+  now += _testing.CACHE_TTL_MS + 1;
+  await getWeather('Delhi');
+  assert.equal(calls, 4);
+});
+
+test('geocoding cache avoids repeating city-to-coordinate lookup', async t => {
+  const originalGet = axios.get;
+  let calls = 0;
+  axios.get = async () => {
+    calls++;
+    return {data:{results:[{name:'Chandigarh',latitude:30.7,longitude:76.8}]}};
+  };
+  t.after(() => { axios.get = originalGet; });
+
+  const first = await _testing.getCoordinates('Chandigarh');
+  const second = await _testing.getCoordinates(' chandigarh ');
+  assert.deepEqual(second, first);
+  assert.equal(calls, 1);
+});
+
+test('simultaneous geocoding requests for one normalized city share one lookup', async t => {
+  const originalGet = axios.get;
+  let calls = 0;
+  axios.get = async () => {
+    calls++;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return {data:{results:[{name:'Patiala',latitude:30.3,longitude:76.4}]}};
+  };
+  t.after(() => { axios.get = originalGet; });
+
+  const results = await Promise.all(Array.from(
+    {length:6},
+    () => _testing.getCoordinates(' Patiala ')
+  ));
+  assert.ok(results.every((result) => result === results[0]));
+  assert.equal(calls, 1);
+});
+
+test('simultaneous weather requests for the same city share one lookup', async t => {
+  const originalGet = axios.get;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  let calls = 0;
+  axios.get = async (url) => {
+    calls++;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return url.includes('geocoding-api.open-meteo.com')
+      ? {data:{results:[{name:'Delhi',latitude:28.6,longitude:77.2}]}}
+      : {data:{current:{temperature_2m:22,weather_code:0}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  const results = await Promise.all(Array.from({length:8}, () => getWeather('Delhi')));
+  assert.ok(results.every((result) => result === results[0]));
+  assert.equal(calls, 2);
+});
+
+test('HTTP 429 honors Retry-After without immediately retrying', async t => {
+  const originalGet = axios.get;
+  const originalNow = Date.now;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  let geocodingCalls = 0;
+  axios.get = async (url) => {
+    if (url.includes('geocoding-api.open-meteo.com')) {
+      geocodingCalls++;
+      if (geocodingCalls === 1) {
+        const error = new Error('Request failed with status code 429');
+        error.response = {status:429,headers:{'retry-after':'30'}};
+        throw error;
+      }
+      return {data:{results:[{name:'Patiala',latitude:30.3,longitude:76.4}]}};
+    }
+    return {data:{current:{temperature_2m:18,weather_code:2}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  assert.equal(await getWeather('Patiala'), null);
+  assert.equal(geocodingCalls, 1);
+  assert.equal(await getWeather('Chandigarh'), null);
+  assert.equal(geocodingCalls, 1);
+
+  now += 30_000;
+  const recovered = await getWeather('Patiala');
+  assert.equal(recovered.tempC, 18);
+  assert.equal(geocodingCalls, 2);
+});
+
+test('OpenWeather 429 falls back to Open-Meteo without retrying OpenWeather', async t => {
+  const originalGet = axios.get;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  process.env.OPENWEATHER_API_KEY = 'test-key';
+  let openWeatherCalls = 0;
+  let openMeteoCalls = 0;
+  axios.get = async (url) => {
+    if (url.includes('openweathermap.org')) {
+      openWeatherCalls++;
+      const error = new Error('Request failed with status code 429');
+      error.response = {status:429,headers:{'retry-after':'45'}};
+      throw error;
+    }
+    openMeteoCalls++;
+    return url.includes('geocoding-api.open-meteo.com')
+      ? {data:{results:[{name:'Delhi',latitude:28.6,longitude:77.2}]}}
+      : {data:{current:{temperature_2m:21,weather_code:1}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  const weather = await getWeather('Delhi');
+  assert.equal(weather.provider, 'open-meteo');
+  assert.equal(openWeatherCalls, 1);
+  assert.equal(openMeteoCalls, 2);
 });
