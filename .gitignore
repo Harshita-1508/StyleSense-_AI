@@ -21,7 +21,13 @@ __pycache__/
 *.pyc/
 
 # Datasets and personal uploads
-dataset/
+**/dataset/
+!dataset/
+dataset/*
+ml/dataset/
+!dataset/catalog.json
+!dataset/catalog-images/
+!dataset/catalog-images/**
 uploads/
 server/uploads/
 

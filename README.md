@@ -59,13 +59,15 @@ Open http://localhost:5173, create an account, and try it.
 ## Render deployment
 
 The client and API are separate Render services. Configure the backend service
-with **Root Directory** `server`, **Build Command**:
+with **Root Directory** left blank (the repository root), so the service can
+access both `server/` and the sibling `ml/` and generated `dataset/` directories.
+Use **Build Command**:
 
 ```sh
-npm ci && python3 -m venv .venv-ml && .venv-ml/bin/pip install -r requirements.txt
+cd server && npm ci && python3 -m venv .venv-ml && .venv-ml/bin/pip install -r requirements.txt
 ```
 
-and **Start Command** `npm start`. The Python environment is created beside
+and **Start Command** `cd server && npm start`. The Python environment is created beside
 the backend, and the classifiers select that virtual environment automatically
 (or use `PYTHON_PATH` if you set it).
 Use Python 3.11 for TensorFlow 2.15.1 (the `server/.python-version` file pins
@@ -85,11 +87,15 @@ Render's service filesystem is temporary. To keep wardrobe images available
 after restarts and deploys, attach a persistent disk mounted at `/var/data` and
 set backend `UPLOADS_DIR=/var/data/uploads`. Without that disk, image URLs and
 database records can become out of sync after a restart. The fashion product
-catalog is built from the ignored `dataset/` directory; include `dataset/catalog.json`
-and its referenced image files in the backend deployment (or provide a durable
-catalog location and set `CATALOG_PATH` plus `CATALOG_IMAGES_DIR`) if you want
-catalog product recommendations. The deployed app can still recommend from
-users' own wardrobes without that dataset.
+catalog is generated from the local raw `dataset/` source by running
+`node scripts/prepare-catalog.js` from the repository root. This writes
+`dataset/catalog.json` and 256-pixel display images to
+`dataset/catalog-images/`; only those generated files are included in Git, while
+the raw CSVs and source images stay ignored. Regenerate the catalog whenever the
+source dataset changes, then deploy the generated files with the backend. The
+default backend paths use these files; set `CATALOG_PATH` and
+`CATALOG_IMAGES_DIR` only if you store them elsewhere. The deployed app can still
+recommend from users' own wardrobes without the product catalog.
 
 The recommendation and wardrobe upload routes run the trained TensorFlow models
 in `ml/`. This is separate from the optional garment description analyzer.

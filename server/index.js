@@ -38,7 +38,7 @@ app.use(express.json());
 const uploadsDir = path.resolve(process.env.UPLOADS_DIR || path.join(__dirname, 'uploads'));
 require('fs').mkdirSync(uploadsDir, { recursive: true });
 const catalogImagesDir = path.resolve(
-  process.env.CATALOG_IMAGES_DIR || path.join(__dirname, '..', 'dataset', 'download', 'archive', 'fashion-dataset', 'fashion-dataset', 'images')
+  process.env.CATALOG_IMAGES_DIR || path.join(__dirname, '..', 'dataset', 'catalog-images')
 );
 
 // Existing uploaded clothing images

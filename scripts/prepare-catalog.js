@@ -5,6 +5,11 @@ const path = require('path');
 const PROJECT_ROOT = path.join(__dirname, '..');
 const DATASET_ROOT = path.join(PROJECT_ROOT, 'dataset');
 const OUTPUT_FILE = path.join(DATASET_ROOT, 'catalog.json');
+const OUTPUT_IMAGES_DIR = path.join(DATASET_ROOT, 'catalog-images');
+const sharp = require(require.resolve('sharp', {
+  paths: [path.join(PROJECT_ROOT, 'server')]
+}));
+sharp.concurrency(8);
 
 // CSV parser: handles commas and escaped quotes inside quoted fields.
 function parseCSV(content) {
@@ -104,7 +109,7 @@ function normalize(value) {
   return String(value || '').trim();
 }
 
-function main() {
+async function main() {
   console.log('Searching for Fashion Product Images dataset...');
 
   const styleFiles = findFiles(DATASET_ROOT, ['styles.csv']);
@@ -164,6 +169,7 @@ function main() {
 
   const catalog = [];
   let missingImages = 0;
+  const availableImages = [];
 
   for (const item of styles) {
     const id = normalize(item.id);
@@ -175,6 +181,7 @@ function main() {
     const imageExists = fs.existsSync(localImagePath);
 
     if (!imageExists) missingImages++;
+    else availableImages.push({ id, localImagePath });
 
     catalog.push({
       id,
@@ -196,6 +203,21 @@ function main() {
   }
 
   fs.mkdirSync(DATASET_ROOT, { recursive: true });
+  fs.rmSync(OUTPUT_IMAGES_DIR, { recursive: true, force: true });
+  fs.mkdirSync(OUTPUT_IMAGES_DIR, { recursive: true });
+
+  // Ship display-sized catalog images instead of the multi-gigabyte source set.
+  const batchSize = 64;
+  for (let i = 0; i < availableImages.length; i += batchSize) {
+    await Promise.all(availableImages.slice(i, i + batchSize).map(async ({ id, localImagePath }) => {
+      await sharp(localImagePath)
+        .resize(256, 256, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 76 })
+        .toFile(path.join(OUTPUT_IMAGES_DIR, `${id}.jpg`));
+    }));
+    console.log(`Prepared catalog images: ${Math.min(i + batchSize, availableImages.length)}/${availableImages.length}`);
+  }
+
   fs.writeFileSync(OUTPUT_FILE, JSON.stringify(catalog, null, 2), 'utf8');
 
   console.log('\nCatalog generated successfully!');
@@ -203,11 +225,10 @@ function main() {
   console.log('Products with local images:', catalog.length - missingImages);
   console.log('Products missing local images:', missingImages);
   console.log('Output:', OUTPUT_FILE);
+  console.log('Display images:', OUTPUT_IMAGES_DIR);
 }
 
-try {
-  main();
-} catch (error) {
-  console.error('\nCatalog generation failed:', error.message);
+main().catch((error) => {
+  console.error('\nCatalog generation failed:', error.stack || error.message);
   process.exitCode = 1;
-}
+});
