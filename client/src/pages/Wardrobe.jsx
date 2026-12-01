@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, assetUrl } from '../api.js';
 
 const SLOTS = ['top', 'bottom', 'dress', 'footwear', 'outerwear', 'accessory'];
 
@@ -59,7 +59,7 @@ export default function Wardrobe() {
       <div className="wardrobe-grid">
         {items.map((item) => (
           <article className="card item" key={item._id}>
-            <img src={item.imageUrl} alt={item.category} />
+            <img src={assetUrl(item.imageUrl)} alt={item.category} />
             <select value={item.slot} onChange={(e) => change(item, 'slot', e.target.value)}>
               {SLOTS.map((s) => <option key={s}>{s}</option>)}
             </select>

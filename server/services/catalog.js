@@ -6,12 +6,8 @@ const path = require('path');
 // 1. CATALOG PATH
 // --------------------------------------------------
 
-const CATALOG_PATH = path.join(
-  __dirname,
-  '..',
-  '..',
-  'dataset',
-  'catalog.json'
+const CATALOG_PATH = path.resolve(
+  process.env.CATALOG_PATH || path.join(__dirname, '..', '..', 'dataset', 'catalog.json')
 );
 
 let cachedCatalog = null;

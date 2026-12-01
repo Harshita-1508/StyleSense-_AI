@@ -15,6 +15,7 @@ const { classifyGender } = require('../services/genderClassifier');
 const { buildGenderAdvisory } = require('../services/genderAdvisory');
 const { getWeather } = require('../services/weather');
 const { recommend, OCCASIONS } = require('../services/recommender');
+const uploadsDir = require('../services/uploads');
 
 const router = express.Router();
 
@@ -25,7 +26,7 @@ const router = express.Router();
 const upload = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => {
-      const uploadDir = path.join(__dirname, '..', 'uploads');
+      const uploadDir = uploadsDir;
 
       fs.mkdir(uploadDir, { recursive: true }, (err) => {
         cb(err, uploadDir);

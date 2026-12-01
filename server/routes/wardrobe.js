@@ -5,12 +5,13 @@ const multer = require('multer');
 const auth = require('../middleware/auth');
 const WardrobeItem = require('../models/WardrobeItem');
 const { analyzeClothing } = require('../services/vision');
+const uploadsDir = require('../services/uploads');
 
 const router = express.Router();
 
 const upload = multer({
   storage: multer.diskStorage({
-    destination: path.join(__dirname, '..', 'uploads'),
+    destination: uploadsDir,
     filename: (req, file, cb) =>
       cb(null, `${Date.now()}-${Math.round(Math.random() * 1e6)}${path.extname(file.originalname).toLowerCase()}`),
   }),
@@ -74,7 +75,7 @@ router.delete('/:id', async (req, res, next) => {
   try {
     const item = await WardrobeItem.findOneAndDelete({ _id: req.params.id, user: req.userId });
     if (!item) return res.status(404).json({ message: 'Item not found' });
-    fs.unlink(path.join(__dirname, '..', item.imageUrl), () => {});
+    fs.unlink(path.join(uploadsDir, path.basename(item.imageUrl)), () => {});
     res.json({ message: 'Deleted' });
   } catch (err) {
     next(err);

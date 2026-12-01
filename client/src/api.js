@@ -4,6 +4,15 @@ const TOKEN_KEY = 'stylesense_token';
 // Backend URL from Render environment variable
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
+// API responses store uploaded and catalog images as backend-relative paths.
+// Resolve those against the backend in production while keeping Vite's same
+// origin proxy behavior for local development.
+export function assetUrl(value) {
+  if (!value || typeof value !== 'string') return '';
+  if (/^(?:https?:)?\/\//i.test(value) || !value.startsWith('/')) return value;
+  return API_BASE_URL ? `${API_BASE_URL}${value}` : value;
+}
+
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 
 export const setToken = (t) =>

@@ -83,7 +83,9 @@ def get_model():
                 "V2 trained fashion model not found."
             )
 
-        _model = tf.keras.models.load_model(MODEL_PATH)
+        # Inference does not need optimizer/loss state. compile=False also avoids
+        # deserializing legacy training objects from the saved .keras archive.
+        _model = tf.keras.models.load_model(MODEL_PATH, compile=False)
 
         if _model.output_shape[-1] != len(CLASS_NAMES):
             raise ValueError(

@@ -8,10 +8,17 @@ const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const VENV_PYTHON = process.platform === 'win32'
   ? path.join(PROJECT_ROOT, '.venv-ml', 'Scripts', 'python.exe')
   : path.join(PROJECT_ROOT, '.venv-ml', 'bin', 'python');
+const SERVER_VENV_PYTHON = process.platform === 'win32'
+  ? path.join(__dirname, '..', '.venv-ml', 'Scripts', 'python.exe')
+  : path.join(__dirname, '..', '.venv-ml', 'bin', 'python');
 
 const PYTHON_PATH =
   process.env.PYTHON_PATH ||
-  (fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python3');
+  (fs.existsSync(VENV_PYTHON)
+    ? VENV_PYTHON
+    : fs.existsSync(SERVER_VENV_PYTHON)
+      ? SERVER_VENV_PYTHON
+      : (process.platform === 'win32' ? 'python' : 'python3'));
 
 const PREDICT_SCRIPT = path.join(
   PROJECT_ROOT,

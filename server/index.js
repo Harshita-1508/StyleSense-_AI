@@ -11,27 +11,34 @@ const recommendRoutes = require('./routes/recommend');
 
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
+const allowedOrigins = String(process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin(origin, callback) {
+    // Requests without an Origin header (health checks and server-to-server calls)
+    // are not browser CORS requests and remain allowed.
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS'));
+  },
+}));
 app.use(express.json());
 
+const uploadsDir = path.resolve(process.env.UPLOADS_DIR || path.join(__dirname, 'uploads'));
+require('fs').mkdirSync(uploadsDir, { recursive: true });
+const catalogImagesDir = path.resolve(
+  process.env.CATALOG_IMAGES_DIR || path.join(__dirname, '..', 'dataset', 'download', 'archive', 'fashion-dataset', 'fashion-dataset', 'images')
+);
+
 // Existing uploaded clothing images
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(uploadsDir));
 
 // Kaggle Fashion Product Images dataset
 app.use(
   '/catalog-images',
-  express.static(
-    path.join(
-      __dirname,
-      '..',
-      'dataset',
-      'download',
-      'archive',
-      'fashion-dataset',
-      'fashion-dataset',
-      'images'
-    )
-  )
+  express.static(catalogImagesDir)
 );
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -55,12 +62,20 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (process.env.NODE_ENV === 'production' && (!err.status || err.status >= 500)) {
+    return res.status(err.status || 500).json({ message: 'An unexpected server error occurred.' });
+  }
+
   res.status(err.status || 500).json({
     message: err.message || 'Server error',
   });
 });
 
 const PORT = process.env.PORT || 5000;
+if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+  console.error('[Configuration] JWT_SECRET must be set in production.');
+  process.exit(1);
+}
 const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/stylesense';
 const mongoSelectionTimeoutMs = Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS) || 10000;
 let mongoHasConnected = false;

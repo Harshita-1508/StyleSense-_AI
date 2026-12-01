@@ -56,6 +56,44 @@ Open http://localhost:5173, create an account, and try it.
 | `ANTHROPIC_API_KEY` | optional | Without it the app runs in **demo mode** (every photo is analysed as a white t-shirt) so you can build the UI without paying for API calls. Get a key at console.anthropic.com |
 | `OPENWEATHER_API_KEY` | optional | Enables weather-aware suggestions |
 
+## Render deployment
+
+The client and API are separate Render services. Configure the backend service
+with **Root Directory** `server`, **Build Command**:
+
+```sh
+npm ci && python3 -m venv .venv-ml && .venv-ml/bin/pip install -r requirements.txt
+```
+
+and **Start Command** `npm start`. The Python environment is created beside
+the backend, and the classifiers select that virtual environment automatically
+(or use `PYTHON_PATH` if you set it).
+Use Python 3.11 for TensorFlow 2.15.1 (the `server/.python-version` file pins
+3.11.10). If Render's Node environment does not provide Python 3.11, set
+`PYTHON_PATH` to the Python 3.11 executable and install `requirements.txt` into
+that interpreter's environment during the build.
+
+For the frontend static site, use **Root Directory** `client`, **Build Command**
+`npm ci && npm run build`, and **Publish Directory** `dist`. Set the build-time
+variable `VITE_API_URL=https://stylesense-ai-bugs.onrender.com` (no trailing
+slash). Add `CLIENT_ORIGIN=https://stylesense-frontend-3s9r.onrender.com` to the
+backend. Multiple origins can be comma-separated. Set backend `MONGO_URI` to
+the Atlas connection string and `JWT_SECRET` to a long random value. Never put
+backend secrets in the frontend service.
+
+Render's service filesystem is temporary. To keep wardrobe images available
+after restarts and deploys, attach a persistent disk mounted at `/var/data` and
+set backend `UPLOADS_DIR=/var/data/uploads`. Without that disk, image URLs and
+database records can become out of sync after a restart. The fashion product
+catalog is built from the ignored `dataset/` directory; include `dataset/catalog.json`
+and its referenced image files in the backend deployment (or provide a durable
+catalog location and set `CATALOG_PATH` plus `CATALOG_IMAGES_DIR`) if you want
+catalog product recommendations. The deployed app can still recommend from
+users' own wardrobes without that dataset.
+
+The recommendation and wardrobe upload routes run the trained TensorFlow models
+in `ml/`. This is separate from the optional garment description analyzer.
+
 ## How recommendation works
 
 1. **Analyze:** the vision model returns `slot, category, color, pattern, style` for the uploaded image.
@@ -85,5 +123,6 @@ Open http://localhost:5173, create an account, and try it.
 
 ## Notes
 
-- Uploaded images are stored on the server's disk in development; `uploads/` is git-ignored.
+- Uploaded images use `server/uploads/` locally; set `UPLOADS_DIR` to a persistent
+  mount for production. `uploads/` is git-ignored.
 - Never commit `.env`.

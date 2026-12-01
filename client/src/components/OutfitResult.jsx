@@ -1,3 +1,4 @@
+import { assetUrl } from '../api.js';
 
 const SLOT_LABELS = {
   top: 'Top',
@@ -81,7 +82,7 @@ export default function OutfitResult({ result, onSave, saved }) {
     <section className="card result">
       <div className="result-head">
         {baseImageUrl && (
-          <img src={baseImageUrl} alt="Uploaded clothing" />
+          <img src={assetUrl(baseImageUrl)} alt="Uploaded clothing" />
         )}
 
         <div>
@@ -177,7 +178,7 @@ export default function OutfitResult({ result, onSave, saved }) {
                 <div className="thumbs">
                   <figure>
                     {baseImageUrl && (
-                      <img src={baseImageUrl} alt="Uploaded outfit base item" />
+                      <img src={assetUrl(baseImageUrl)} alt="Uploaded outfit base item" />
                     )}
                     <figcaption>
                       <strong>
@@ -209,7 +210,7 @@ export default function OutfitResult({ result, onSave, saved }) {
                     {data.fromWardrobe.map((item) => (
                       <figure key={item.id}>
                         <img
-                          src={item.imageUrl}
+                          src={assetUrl(item.imageUrl)}
                           alt={item.label || 'Wardrobe item'}
                           loading="lazy"
                         />
@@ -241,7 +242,7 @@ export default function OutfitResult({ result, onSave, saved }) {
                     {data.products.map((product) => (
                       <figure key={product.id}>
                         <img
-                          src={product.imageUrl}
+                          src={assetUrl(product.imageUrl)}
                           alt={product.name || 'Recommended product'}
                           loading="lazy"
                           onError={(event) => {
