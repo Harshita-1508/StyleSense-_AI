@@ -1,12 +1,17 @@
 
 const path = require('path');
+const fs = require('fs');
 const { execFile } = require('child_process');
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
+const VENV_PYTHON = process.platform === 'win32'
+  ? path.join(PROJECT_ROOT, '.venv-ml', 'Scripts', 'python.exe')
+  : path.join(PROJECT_ROOT, '.venv-ml', 'bin', 'python');
+
 const PYTHON_PATH =
   process.env.PYTHON_PATH ||
-  path.join(PROJECT_ROOT, '.venv-ml', 'Scripts', 'python.exe');
+  (fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python3');
 
 const PREDICT_SCRIPT = path.join(
   PROJECT_ROOT,
@@ -16,6 +21,12 @@ const PREDICT_SCRIPT = path.join(
 
 function classifyClothing(imagePath) {
   return new Promise((resolve) => {
+    if (!imagePath || !fs.existsSync(PREDICT_SCRIPT)) {
+      return resolve({
+        success: false,
+        message: 'Image path or prediction script is missing.',
+      });
+    }
 
     execFile(
       PYTHON_PATH,
@@ -23,14 +34,12 @@ function classifyClothing(imagePath) {
       {
         cwd: PROJECT_ROOT,
         timeout: 60000,
-        maxBuffer: 2 * 1024 * 1024,
+        maxBuffer: 10 * 1024 * 1024,
         windowsHide: true,
+        encoding: 'utf8',
       },
       (error, stdout, stderr) => {
-
         const output = String(stdout || '').trim();
-
-        // Find the last valid JSON line.
         const lines = output.split(/\r?\n/).filter(Boolean);
 
         let result = null;
@@ -44,30 +53,24 @@ function classifyClothing(imagePath) {
           }
         }
 
-        // Preserve Python prediction details, even on failure.
         if (result && typeof result.success === 'boolean') {
           return resolve(result);
         }
 
-        // Handle Python execution errors.
         let message = 'Unable to classify clothing image.';
 
         if (error) {
-          if (error.killed) {
-            message = 'Clothing classification timed out.';
-          } else {
-            message = error.message || message;
-          }
+          message = error.killed
+            ? 'Clothing classification timed out.'
+            : error.message || message;
         }
 
         if (!output && stderr) {
           message = stderr.trim().split(/\r?\n/).pop() || message;
         }
 
-        resolve({
-          success: false,
-          message,
-        });
+        console.error('[Clothing Classifier]', message);
+        resolve({ success: false, message });
       }
     );
   });
