@@ -49,12 +49,15 @@ function classifyClothing(imagePath) {
       return resolve({ success: false, message });
     }
 
+    const startedAt = Date.now();
     execFile(
       PYTHON_PATH,
       [PREDICT_SCRIPT, resolvedImagePath],
       {
         cwd: PROJECT_ROOT,
-        timeout: 60000,
+        // TensorFlow startup and model loading can take close to a minute on
+        // small Render instances before Python writes its JSON prediction.
+        timeout: 180000,
         maxBuffer: 10 * 1024 * 1024,
         windowsHide: true,
         encoding: 'utf8',
@@ -110,7 +113,15 @@ function classifyClothing(imagePath) {
           scriptPath: PREDICT_SCRIPT,
           modelPath: MODEL_PATH,
           message,
-          pythonError: error?.stack || error?.message,
+          durationMs: Date.now() - startedAt,
+          processError: error && {
+            message: error.message,
+            code: error.code,
+            signal: error.signal,
+            killed: error.killed,
+            errno: error.errno,
+            syscall: error.syscall,
+          },
           pythonStderr: String(stderr || '').trim(),
           pythonStdout: output,
         });

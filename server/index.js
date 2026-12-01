@@ -11,19 +11,28 @@ const recommendRoutes = require('./routes/recommend');
 
 const app = express();
 
-const allowedOrigins = String(process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+const allowedOrigins = new Set([
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'https://stylesense-frontend-3s9r.onrender.com',
+  ...String(process.env.CLIENT_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
-  .filter(Boolean);
+  .filter(Boolean),
+]);
 
-app.use(cors({
+const corsOptions = {
   origin(origin, callback) {
     // Requests without an Origin header (health checks and server-to-server calls)
     // are not browser CORS requests and remain allowed.
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
     return callback(new Error('Origin is not allowed by CORS'));
   },
-}));
+};
+
+// cors() handles OPTIONS preflight requests when mounted as application middleware.
+// Credentials remain disabled; only explicitly allowed origins are returned.
+app.use(cors(corsOptions));
 app.use(express.json());
 
 const uploadsDir = path.resolve(process.env.UPLOADS_DIR || path.join(__dirname, 'uploads'));
