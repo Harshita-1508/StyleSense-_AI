@@ -25,6 +25,7 @@ const PREDICT_SCRIPT = path.join(
   'ml',
   'predict.py'
 );
+const MODEL_PATH = path.join(PROJECT_ROOT, 'ml', 'fashion_product_model_v2.keras');
 
 function classifyClothing(imagePath) {
   return new Promise((resolve) => {
@@ -61,6 +62,21 @@ function classifyClothing(imagePath) {
         }
 
         if (result && typeof result.success === 'boolean') {
+          if (!result.success) {
+            console.error('[Clothing Classifier] Prediction failed.', {
+              pythonPath: PYTHON_PATH,
+              scriptPath: PREDICT_SCRIPT,
+              modelPath: result.modelPath || MODEL_PATH,
+              modelSizeBytes: result.modelSizeBytes,
+              modelSha256: result.modelSha256,
+              tensorflowVersion: result.tensorflowVersion,
+              kerasVersion: result.kerasVersion,
+              numpyVersion: result.numpyVersion,
+              exceptionType: result.exceptionType,
+              message: result.message,
+              pythonStderr: String(stderr || '').trim(),
+            });
+          }
           return resolve(result);
         }
 
@@ -76,7 +92,15 @@ function classifyClothing(imagePath) {
           message = stderr.trim().split(/\r?\n/).pop() || message;
         }
 
-        console.error('[Clothing Classifier]', message);
+        console.error('[Clothing Classifier] No valid JSON result.', {
+          pythonPath: PYTHON_PATH,
+          scriptPath: PREDICT_SCRIPT,
+          modelPath: MODEL_PATH,
+          message,
+          pythonError: error?.stack || error?.message,
+          pythonStderr: String(stderr || '').trim(),
+          pythonStdout: output,
+        });
         resolve({ success: false, message });
       }
     );

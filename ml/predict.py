@@ -2,8 +2,11 @@
 import os
 import sys
 import json
+import hashlib
+import traceback
 import numpy as np
 import tensorflow as tf
+import keras as standalone_keras
 
 from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 
@@ -72,6 +75,31 @@ CLASS_NAMES = load_labels()
 
 _model = None
 
+def model_artifact_info():
+    """Return a fingerprint for the exact artifact this process will load."""
+    info = {
+        "modelPath": os.path.realpath(MODEL_PATH),
+        "modelSizeBytes": None,
+        "modelSha256": None,
+        "tensorflowVersion": tf.__version__,
+        "kerasVersion": getattr(standalone_keras, "__version__", "unknown"),
+        "numpyVersion": np.__version__,
+    }
+
+    try:
+        if os.path.isfile(MODEL_PATH):
+            info["modelSizeBytes"] = os.path.getsize(MODEL_PATH)
+            digest = hashlib.sha256()
+            with open(MODEL_PATH, "rb") as model_file:
+                for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            info["modelSha256"] = digest.hexdigest()
+    except OSError as error:
+        info["modelFingerprintError"] = f"{type(error).__name__}: {error}"
+
+    return info
+
+
 def get_model():
 
     global _model
@@ -80,12 +108,29 @@ def get_model():
 
         if not os.path.exists(MODEL_PATH):
             raise FileNotFoundError(
-                "V2 trained fashion model not found."
+                f"V2 trained fashion model not found at {os.path.realpath(MODEL_PATH)}"
             )
+
+        artifact = model_artifact_info()
+        print(
+            "[FashionClassifier] Loading model artifact: "
+            + json.dumps(artifact, sort_keys=True),
+            file=sys.stderr,
+            flush=True,
+        )
 
         # Inference does not need optimizer/loss state. compile=False also avoids
         # deserializing legacy training objects from the saved .keras archive.
-        _model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+        try:
+            _model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+        except Exception:
+            print(
+                f"[FashionClassifier] Model load failed: {os.path.realpath(MODEL_PATH)}",
+                file=sys.stderr,
+                flush=True,
+            )
+            traceback.print_exc(file=sys.stderr)
+            raise
 
         if _model.output_shape[-1] != len(CLASS_NAMES):
             raise ValueError(
@@ -196,10 +241,24 @@ if __name__ == "__main__":
             sys.exit(1)
 
     except Exception as error:
+        artifact = model_artifact_info()
+        print(
+            "[FashionClassifier] Prediction failed: "
+            + json.dumps({
+                **artifact,
+                "exceptionType": type(error).__name__,
+                "exception": str(error),
+            }, sort_keys=True),
+            file=sys.stderr,
+            flush=True,
+        )
+        traceback.print_exc(file=sys.stderr)
 
         print(json.dumps({
             "success": False,
-            "message": str(error)
+            "message": f"{type(error).__name__}: {error}",
+            **artifact,
+            "exceptionType": type(error).__name__,
         }))
 
         sys.exit(1)
