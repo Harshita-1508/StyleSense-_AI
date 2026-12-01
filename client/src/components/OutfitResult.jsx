@@ -118,6 +118,7 @@ export default function OutfitResult({ result, onSave, saved }) {
               {weather.feelsLikeC != null &&
                 ` · feels like ${Number(weather.feelsLikeC).toFixed(1).replace(/\.0$/, '')}°C`}
               {weather.condition && ` · ${weather.condition}`}
+              {weather.humidityPct != null && ` · ${Math.round(Number(weather.humidityPct))}% humidity`}
               {weather.rainy && ' · Rain'}
               {weather.windSpeedMps != null && ` · Wind ${Number(weather.windSpeedMps).toFixed(1)} m/s`}
             </p>

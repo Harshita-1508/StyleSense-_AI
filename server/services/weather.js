@@ -9,8 +9,32 @@ function temperatureBand(tempC) {
 }
 
 const REQUEST_TIMEOUT_MS = 8000;
+const TRANSIENT_RETRIES = 1;
+const RETRYABLE_CODES = new Set([
+  'ECONNABORTED', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN',
+]);
 const OPEN_METEO_GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+
+function normalizeCity(value) {
+  return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+}
+
+function isRetryable(error) {
+  return RETRYABLE_CODES.has(error.code) || error.response?.status >= 500;
+}
+
+async function getWithTransientRetry(url, options, stage) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await axios.get(url, options);
+    } catch (error) {
+      if (attempt >= TRANSIENT_RETRIES || !isRetryable(error)) throw error;
+      console.warn(`[Weather] ${stage} request had a transient error (${error.code || error.response?.status || 'network'}); retrying once.`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
 
 function finiteNumber(value) {
   const number = Number(value);
@@ -33,7 +57,7 @@ function conditionFromCode(code) {
   return labels[code] || 'Current conditions';
 }
 
-function makeWeather({ city, tempC, feelsLikeC, condition, rainMm, windSpeedMps, windGustMps, provider }) {
+function makeWeather({ city, tempC, feelsLikeC, condition, humidityPct, rainMm, windSpeedMps, windGustMps, provider }) {
   if (tempC == null) return null;
   const normalizedRain = rainMm == null ? 0 : rainMm;
   const rainy = normalizedRain > 0 || /rain|drizzle|thunder/i.test(condition || '');
@@ -44,6 +68,9 @@ function makeWeather({ city, tempC, feelsLikeC, condition, rainMm, windSpeedMps,
     city,
     tempC,
     feelsLikeC,
+    humidityPct: humidityPct != null && humidityPct >= 0 && humidityPct <= 100
+      ? humidityPct
+      : null,
     condition: condition || 'Current conditions',
     band: temperatureBand(tempC),
     rainy,
@@ -56,15 +83,16 @@ function makeWeather({ city, tempC, feelsLikeC, condition, rainMm, windSpeedMps,
 }
 
 async function getOpenWeather(city, apiKey) {
-  const { data } = await axios.get('https://api.openweathermap.org/data/2.5/weather', {
+  const { data } = await getWithTransientRetry('https://api.openweathermap.org/data/2.5/weather', {
     params: { q: city, appid: apiKey, units: 'metric' },
     timeout: REQUEST_TIMEOUT_MS,
-  });
+  }, 'OpenWeather');
 
   return makeWeather({
     city: data.name || city,
     tempC: finiteNumber(data.main?.temp),
     feelsLikeC: finiteNumber(data.main?.feels_like),
+    humidityPct: finiteNumber(data.main?.humidity),
     condition: data.weather?.[0]?.main,
     rainMm: finiteNumber(data.rain?.['1h'] ?? data.rain?.['3h']) || 0,
     windSpeedMps: finiteNumber(data.wind?.speed),
@@ -74,29 +102,29 @@ async function getOpenWeather(city, apiKey) {
 }
 
 async function getOpenMeteo(city) {
-  const { data: geocoding } = await axios.get(OPEN_METEO_GEOCODING_URL, {
+  const { data: geocoding } = await getWithTransientRetry(OPEN_METEO_GEOCODING_URL, {
     params: { name: city, count: 1, language: 'en', format: 'json' },
     timeout: REQUEST_TIMEOUT_MS,
-  });
+  }, 'Open-Meteo geocoding');
   const location = geocoding.results?.[0];
   if (!location || !Number.isFinite(Number(location.latitude)) || !Number.isFinite(Number(location.longitude))) {
     console.warn(`[Weather] City not found by Open-Meteo: ${city}`);
     return null;
   }
 
-  const { data } = await axios.get(OPEN_METEO_FORECAST_URL, {
+  const { data } = await getWithTransientRetry(OPEN_METEO_FORECAST_URL, {
     params: {
       latitude: location.latitude,
       longitude: location.longitude,
       current: [
-        'temperature_2m', 'apparent_temperature', 'weather_code',
+        'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'weather_code',
         'rain', 'showers', 'precipitation', 'wind_speed_10m', 'wind_gusts_10m',
       ].join(','),
       wind_speed_unit: 'ms',
       timezone: 'auto',
     },
     timeout: REQUEST_TIMEOUT_MS,
-  });
+  }, 'Open-Meteo forecast');
 
   const current = data.current || {};
   const weatherCode = finiteNumber(current.weather_code);
@@ -112,6 +140,7 @@ async function getOpenMeteo(city) {
     city: cityLabel || city,
     tempC: finiteNumber(current.temperature_2m),
     feelsLikeC: finiteNumber(current.apparent_temperature),
+    humidityPct: finiteNumber(current.relative_humidity_2m),
     condition: conditionFromCode(weatherCode),
     rainMm,
     windSpeedMps: finiteNumber(current.wind_speed_10m),
@@ -122,7 +151,7 @@ async function getOpenMeteo(city) {
 
 /** Fetch current real weather. Open-Meteo is the keyless fallback. */
 async function getWeather(city) {
-  const requestedCity = String(city || '').trim();
+  const requestedCity = normalizeCity(city);
   if (!requestedCity) {
     console.warn('[Weather] No city supplied; weather-based scoring is unavailable.');
     return null;
@@ -143,7 +172,11 @@ async function getWeather(city) {
 
   try {
     const weather = await getOpenMeteo(requestedCity);
-    if (!weather) return null;
+    if (!weather) {
+      console.warn(`[Weather] Lookup completed without usable weather data for ${requestedCity}.`);
+      return null;
+    }
+    console.info(`[Weather] Lookup succeeded using ${weather.provider} for ${requestedCity}.`);
     return weather;
   } catch (error) {
     const reason = error.code === 'ECONNABORTED' || /timeout/i.test(error.message)
@@ -156,5 +189,5 @@ async function getWeather(city) {
 
 module.exports = {
   getWeather,
-  _testing: { temperatureBand, conditionFromCode, makeWeather, getOpenMeteo },
+  _testing: { temperatureBand, conditionFromCode, makeWeather, getOpenMeteo, normalizeCity },
 };

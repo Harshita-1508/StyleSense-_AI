@@ -14,7 +14,7 @@ stylesense-ai/
 │   ├── routes/               # auth, wardrobe, recommend
 │   ├── services/
 │   │   ├── vision.js         # AI image analysis (category, color, pattern, style)
-│   │   ├── weather.js        # OpenWeather lookup
+│   │   ├── weather.js        # Open-Meteo and optional OpenWeather lookup
 │   │   └── recommender.js    # color/style/occasion/weather outfit logic
 │   ├── middleware/auth.js    # JWT check
 │   └── uploads/              # local image storage (dev)
@@ -54,7 +54,7 @@ Open http://localhost:5173, create an account, and try it.
 | `MONGO_URI` | yes | Local: `mongodb://127.0.0.1:27017/stylesense` |
 | `JWT_SECRET` | yes | Any long random string |
 | `ANTHROPIC_API_KEY` | optional | Without it the app runs in **demo mode** (every photo is analysed as a white t-shirt) so you can build the UI without paying for API calls. Get a key at console.anthropic.com |
-| `OPENWEATHER_API_KEY` | optional | Enables weather-aware suggestions |
+| `OPENWEATHER_API_KEY` | optional | Open-Meteo works without a key; if set, OpenWeather is tried first and Open-Meteo remains the fallback |
 
 ## Render deployment
 

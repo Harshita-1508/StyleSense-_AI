@@ -18,6 +18,7 @@ test('keyless Open-Meteo lookup returns real current fields for the requested ci
     return {data:{current:{
       temperature_2m:4.8,
       apparent_temperature:1.2,
+      relative_humidity_2m:87,
       weather_code:61,
       rain:0.7,
       showers:0,
@@ -37,6 +38,7 @@ test('keyless Open-Meteo lookup returns real current fields for the requested ci
   assert.equal(weather.city, 'Shimla, Himachal Pradesh, IN');
   assert.equal(weather.tempC, 4.8);
   assert.equal(weather.feelsLikeC, 1.2);
+  assert.equal(weather.humidityPct, 87);
   assert.equal(weather.condition, 'Light rain');
   assert.equal(weather.rainy, true);
   assert.equal(weather.rainMm, 0.7);
@@ -86,7 +88,7 @@ test('configured OpenWeather key continues to use the existing provider', async 
     requestedUrl = url;
     return {data:{
       name:'Delhi',
-      main:{temp:24,feels_like:26},
+      main:{temp:24,feels_like:26,humidity:42},
       weather:[{main:'Clouds'}],
       wind:{speed:4,gust:6},
     }};
@@ -101,7 +103,85 @@ test('configured OpenWeather key continues to use the existing provider', async 
   assert.equal(requestedUrl, 'https://api.openweathermap.org/data/2.5/weather');
   assert.equal(weather.tempC, 24);
   assert.equal(weather.feelsLikeC, 26);
+  assert.equal(weather.humidityPct, 42);
   assert.equal(weather.condition, 'Clouds');
   assert.equal(weather.windSpeedMps, 4);
   assert.equal(weather.provider, 'openweathermap');
+});
+
+test('Patiala, Chandigarh and Delhi are normalized, geocoded and mapped from live-shaped Open-Meteo responses', async t => {
+  const originalGet = axios.get;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  const cities = ['Patiala', 'Chandigarh', 'Delhi'];
+  const requestedNames = [];
+  axios.get = async (url, options) => {
+    if (url.includes('geocoding-api.open-meteo.com')) {
+      const name = options.params.name;
+      requestedNames.push(name);
+      return {data:{results:[{
+        name,
+        admin1:'Punjab',
+        country_code:'IN',
+        latitude:30.3,
+        longitude:76.4,
+      }]}};
+    }
+    return {data:{current:{
+      temperature_2m:31,
+      apparent_temperature:34,
+      relative_humidity_2m:68,
+      weather_code:61,
+      rain:1.2,
+      showers:0,
+      wind_speed_10m:3,
+      wind_gusts_10m:5,
+    }}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  for (const city of cities) {
+    const weather = await getWeather(`  ${city}  `);
+    assert.equal(weather.city, `${city}, Punjab, IN`);
+    assert.equal(weather.tempC, 31);
+    assert.equal(weather.feelsLikeC, 34);
+    assert.equal(weather.humidityPct, 68);
+    assert.equal(weather.condition, 'Light rain');
+    assert.equal(weather.rainy, true);
+    assert.equal(weather.band, 'hot');
+  }
+  assert.deepEqual(requestedNames, cities);
+});
+
+test('transient Open-Meteo connection errors retry once', async t => {
+  const originalGet = axios.get;
+  const originalKey = process.env.OPENWEATHER_API_KEY;
+  delete process.env.OPENWEATHER_API_KEY;
+  let geocodingAttempts = 0;
+  axios.get = async url => {
+    if (url.includes('geocoding-api.open-meteo.com')) {
+      geocodingAttempts++;
+      if (geocodingAttempts === 1) {
+        const error = new Error('connection reset');
+        error.code = 'ECONNRESET';
+        throw error;
+      }
+      return {data:{results:[{name:'Delhi',latitude:28.6,longitude:77.2} ]}};
+    }
+    return {data:{current:{temperature_2m:20,weather_code:0}}};
+  };
+  t.after(() => {
+    axios.get = originalGet;
+    if (originalKey === undefined) delete process.env.OPENWEATHER_API_KEY;
+    else process.env.OPENWEATHER_API_KEY = originalKey;
+  });
+
+  const weather = await getWeather('Delhi');
+  assert.equal(geocodingAttempts, 2);
+  assert.equal(weather.tempC, 20);
+  assert.equal(weather.provider, 'open-meteo');
 });
