@@ -2,37 +2,19 @@
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const path = require('path');
 const express = require('express');
-const cors = require('cors');
 const mongoose = require('mongoose');
 
 const authRoutes = require('./routes/auth');
 const wardrobeRoutes = require('./routes/wardrobe');
 const recommendRoutes = require('./routes/recommend');
+const { createCorsMiddleware } = require('./middleware/cors');
+const { logWeatherConfiguration } = require('./services/weather');
 
 const app = express();
 
-const allowedOrigins = new Set([
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'https://stylesense-frontend-3s9r.onrender.com',
-  ...String(process.env.CLIENT_ORIGIN || '')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean),
-]);
-
-const corsOptions = {
-  origin(origin, callback) {
-    // Requests without an Origin header (health checks and server-to-server calls)
-    // are not browser CORS requests and remain allowed.
-    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-    return callback(new Error('Origin is not allowed by CORS'));
-  },
-};
-
-// cors() handles OPTIONS preflight requests when mounted as application middleware.
-// Credentials remain disabled; only explicitly allowed origins are returned.
-app.use(cors(corsOptions));
+// Apply CORS before parsing, static handlers, authentication and API routes.
+// This middleware handles OPTIONS preflight; credentials are not needed.
+app.use(createCorsMiddleware());
 app.use(express.json());
 
 const uploadsDir = path.resolve(process.env.UPLOADS_DIR || path.join(__dirname, 'uploads'));
@@ -113,6 +95,7 @@ mongoose.connection.on('disconnected', () => {
 });
 
 console.log(`[MongoDB] Connecting to ${describeMongoTarget(mongoUri)}`);
+logWeatherConfiguration();
 
 mongoose
   .connect(mongoUri, { serverSelectionTimeoutMS: mongoSelectionTimeoutMs })
